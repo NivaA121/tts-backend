@@ -8,11 +8,9 @@ const { createClient } = require("@supabase/supabase-js");
 
 const app = express();
 app.use(cors({
-  origin: "*",   // During development
+  origin: "*",
 }));
 app.use(express.json());
-
-const port = process.env.PORT || 3001;
 
 // Supabase initialization
 const supabase = createClient(
@@ -22,34 +20,24 @@ const supabase = createClient(
 
 // ElevenLabs API
 const ELEVEN_API_KEY = process.env.ELEVEN_API_KEY;
-const ELEVEN_VOICE_ID = "21m00Tcm4TlvDq8ikWAM"; // Default free voice "Rachel"
+const ELEVEN_VOICE_ID = "21m00Tcm4TlvDq8ikWAM";
 
 app.get("/", (req, res) => {
-  res.send("ElevenLabs TTS Backend is running!");
+  res.send("ElevenLabs TTS Backend is running on Vercel!");
 });
 
 app.post("/api/convert", async (req, res) => {
   const text = req.body.text;
-  const userId = req.body.user_id; // ✅ NEW (user id from frontend)
+  const userId = req.body.user_id;
 
-  // Validate text
-  if (!text) {
-    return res.status(400).json({ error: "Text input is required." });
-  }
-
-  // Validate user_id
-  if (!userId) {
-    return res.status(400).json({ error: "user_id is required." });
-  }
+  if (!text) return res.status(400).json({ error: "Text input is required." });
+  if (!userId) return res.status(400).json({ error: "user_id is required." });
 
   try {
-    // 1. Call ElevenLabs TTS
+    // ElevenLabs TTS request
     const ttsResponse = await axios.post(
       `https://api.elevenlabs.io/v1/text-to-speech/${ELEVEN_VOICE_ID}`,
-      {
-        text: text,
-        model_id: "eleven_multilingual_v2",
-      },
+      { text, model_id: "eleven_multilingual_v2" },
       {
         headers: {
           "xi-api-key": ELEVEN_API_KEY,
@@ -61,43 +49,27 @@ app.post("/api/convert", async (req, res) => {
 
     const audioBuffer = Buffer.from(ttsResponse.data);
 
-    // 2. Upload MP3 to Supabase Storage
+    // Upload audio to Supabase
     const fileName = `${Date.now()}-tts.mp3`;
     const filePath = `tts_audio/${fileName}`;
 
     const { error: uploadError } = await supabase.storage
       .from("tts-bucket")
-      .upload(filePath, audioBuffer, {
-        contentType: "audio/mpeg",
-      });
+      .upload(filePath, audioBuffer, { contentType: "audio/mpeg" });
 
-    if (uploadError) {
-      console.log(uploadError);
-      return res.status(500).json({
-        error: "Failed to upload audio to Supabase.",
-      });
-    }
+    if (uploadError) return res.status(500).json({ error: "Supabase upload error" });
 
-    // 3. Get Public URL
+    // Generate public URL
     const { data: { publicUrl } } = supabase.storage
       .from("tts-bucket")
       .getPublicUrl(filePath);
 
-    // 4. Save History WITH user_id (IMPORTANT)
+    // Save history
     const { error: dbError } = await supabase.from("tts_conversions").insert([
-      {
-        input_text: text,
-        audio_url: publicUrl,
-        user_id: userId, // ✅ Save user id in DB
-      },
+      { input_text: text, audio_url: publicUrl, user_id: userId }
     ]);
 
-    if (dbError) {
-      console.log(dbError);
-      return res.status(500).json({
-        error: "Failed to save history to database.",
-      });
-    }
+    if (dbError) return res.status(500).json({ error: "Database insert error" });
 
     res.json({
       message: "Audio generated successfully!",
@@ -106,12 +78,11 @@ app.post("/api/convert", async (req, res) => {
 
   } catch (error) {
     console.error(error.response?.data || error);
-    res.status(500).json({
-      error: `TTS Error: ${error.message}`,
-    });
+    res.status(500).json({ error: error.message });
   }
 });
 
-app.listen(port, () => {
-  console.log(`Server running at http://localhost:${port}`);
-});
+// ❌ REMOVE app.listen()
+// Vercel handles server automatically
+
+module.exports = app;
