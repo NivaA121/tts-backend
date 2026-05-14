@@ -20,7 +20,7 @@ const supabase = createClient(
 
 // ElevenLabs API
 const ELEVEN_API_KEY = process.env.ELEVEN_API_KEY;
-const ELEVEN_VOICE_ID = "21m00Tcm4TlvDq8ikWAM";
+const ELEVEN_VOICE_ID = "pNInz6obpgDQGcFmaJgB"; // Adam - works on free tier
 
 app.get("/", (req, res) => {
   res.send("ElevenLabs TTS Backend is running on Vercel!");
@@ -37,7 +37,7 @@ app.post("/api/convert", async (req, res) => {
     // ElevenLabs TTS request
     const ttsResponse = await axios.post(
       `https://api.elevenlabs.io/v1/text-to-speech/${ELEVEN_VOICE_ID}`,
-      { text, model_id: "eleven_multilingual_v2" },
+      { text, model_id: "eleven_flash_v2_5" },
       {
         headers: {
           "xi-api-key": ELEVEN_API_KEY,
@@ -77,12 +77,47 @@ app.post("/api/convert", async (req, res) => {
     });
 
   } catch (error) {
-    console.error(error.response?.data || error);
-    res.status(500).json({ error: error.message });
+    console.error("TTS Error:", error.response?.status, error.response?.data || error.message);
+    
+    if (error.response) {
+      const status = error.response.status;
+      if (status === 401) {
+        return res.status(500).json({ error: "Invalid ElevenLabs API key. Please check your API key configuration." });
+      }
+      if (status === 429) {
+        return res.status(500).json({ error: "ElevenLabs API quota exceeded. Please check your subscription credits." });
+      }
+      if (status === 422) {
+        return res.status(400).json({ error: "Invalid request to ElevenLabs. The text or voice ID may be invalid." });
+      }
+      // Try to extract a message from the response
+      let detail = "";
+      try {
+        const data = error.response.data;
+        if (Buffer.isBuffer(data)) {
+          detail = JSON.parse(data.toString()).detail?.message || data.toString();
+        } else if (typeof data === "object") {
+          detail = data.detail?.message || JSON.stringify(data);
+        }
+      } catch (_) {}
+      return res.status(500).json({ error: detail || `ElevenLabs API error (status ${status})` });
+    }
+    
+    res.status(500).json({ error: error.message || "Unknown server error" });
   }
 });
 
 // ❌ REMOVE app.listen()
 // Vercel handles server automatically
+
+//////////////////////
+
+// const PORT = process.env.PORT || 5000;
+
+// app.listen(PORT, () => {
+//   console.log(`Server running on port ${PORT}`);
+// });
+
+/////////////////
 
 module.exports = app;
