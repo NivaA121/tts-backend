@@ -64,12 +64,14 @@ app.post("/api/convert", async (req, res) => {
       .from("tts-bucket")
       .getPublicUrl(filePath);
 
-    // Save history
-    const { error: dbError } = await supabase.from("tts_conversions").insert([
-      { input_text: text, audio_url: publicUrl, user_id: userId }
-    ]);
+    // Save history (skip for guest users since user_id requires a valid UUID)
+    if (userId && userId !== "guest") {
+      const { error: dbError } = await supabase.from("tts_conversions").insert([
+        { input_text: text, audio_url: publicUrl, user_id: userId }
+      ]);
 
-    if (dbError) return res.status(500).json({ error: "Database insert error" });
+      if (dbError) return res.status(500).json({ error: "Database insert error" });
+    }
 
     res.json({
       message: "Audio generated successfully!",
@@ -107,7 +109,7 @@ app.post("/api/convert", async (req, res) => {
   }
 });
 
-// ❌ REMOVE app.listen()
+// ❌ REMOVE app.listen() for Vercel deployment
 // Vercel handles server automatically
 
 //////////////////////
